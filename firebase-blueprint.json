@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Fixivo user profile supporting customer, technician, and admin roles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["CUSTOMER", "TECHNICIAN", "ADMIN"] },
+        "verificationStatus": { "type": "string", "enum": ["UNVERIFIED", "PENDING_AI", "PENDING_ADMIN", "APPROVED", "RESUBMIT_REQUIRED", "REJECTED", "SUSPENDED"] },
+        "specialty": { "type": "string" },
+        "online": { "type": "boolean" },
+        "lastLat": { "type": "number" },
+        "lastLng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "verificationStatus", "online", "createdAt", "updatedAt"]
+    },
+    "WorkerApplication": {
+      "title": "WorkerApplication",
+      "description": "One-time worker registration submission, documents, correction history, and AI matching report.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "applicationId": { "type": "string", "description": "Unique ID like FIX-APP-2026-123456" },
+        "fullName": { "type": "string" },
+        "contactNumber": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "yearsExperience": { "type": "number" },
+        "serviceCategory": { "type": "string" },
+        "skills": { "type": "array" },
+        "bankAccountPresent": { "type": "boolean" },
+        "bankLast4": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING_VERIFICATION", "AI_PROCESSING", "PENDING_ADMIN", "CORRECTION_REQUIRED", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "submissionCount": { "type": "number" },
+        "aiNameMatchScore": { "type": "number" },
+        "aiOverallMatchScore": { "type": "number" },
+        "aiRecommendation": { "type": "string", "enum": ["APPROVE", "MANUAL_REVIEW", "REJECT"] }
+      },
+      "required": ["uid", "applicationId", "fullName", "contactNumber", "email", "address", "yearsExperience", "serviceCategory", "skills", "status", "createdAt", "updatedAt"]
+    },
+    "WorkerBankAccount": {
+      "title": "WorkerBankAccount",
+      "description": "Private worker bank payout details readable only by owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "accountHolderName": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "ifscCode": { "type": "string" },
+        "bankName": { "type": "string" }
+      },
+      "required": ["uid", "accountHolderName", "accountNumber", "ifscCode", "bankName", "updatedAt"]
+    },
+    "BookingSecret": {
+      "title": "BookingSecret",
+      "description": "Customer-private completion OTP hidden from assigned workers.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "completionOtp": { "type": "string" }
+      },
+      "required": ["bookingId", "customerId", "completionOtp", "createdAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Advance Razorpay intent, final Cash collection, UPI payment evidence, and refund records.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "workCode": { "type": "string" },
+        "customerId": { "type": "string" },
+        "workerId": { "type": "string" },
+        "paymentType": { "type": "string", "enum": ["ADVANCE_RAZORPAY", "FINAL_CASH", "FINAL_UPI", "REFUND"] },
+        "method": { "type": "string", "enum": ["RAZORPAY", "CASH", "UPI"] },
+        "amountInr": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "AWAITING_VERIFICATION", "SUCCESS", "FAILED", "DISPUTED", "REFUND_PENDING", "REFUNDED"] },
+        "customerConfirmed": { "type": "boolean" }
+      },
+      "required": ["bookingId", "workCode", "customerId", "paymentType", "method", "amountInr", "status", "customerConfirmed", "createdAt", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable append-only log of admin approval, suspension, and payment verification actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" }
+      },
+      "required": ["actorUid", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "RepairBooking": {
+      "title": "RepairBooking",
+      "description": "Service booking with unique work code, OTP completion gate, live GPS, final bill, and settlement status.",
+      "type": "object",
+      "properties": {
+        "workCode": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "technicianId": { "type": "string" },
+        "technicianName": { "type": "string" },
+        "deviceCategory": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "issueDescription": { "type": "string" },
+        "urgency": { "type": "string", "enum": ["STANDARD", "EXPRESS", "SAME_DAY"] },
+        "estimatedPriceUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["REQUESTED", "ASSIGNED", "EN_ROUTE", "DIAGNOSING", "REPAIRING", "COMPLETED", "CANCELLED"] },
+        "customerConfirmedCompletion": { "type": "boolean" },
+        "confirmedAdvanceInr": { "type": "number" },
+        "finalBillTotalInr": { "type": "number" },
+        "paymentStatus": { "type": "string" }
+      },
+      "required": ["customerId", "customerName", "deviceCategory", "deviceModel", "issueDescription", "urgency", "estimatedPriceUsd", "status", "addressLabel", "customerLat", "customerLng", "statusHistory", "createdAt", "updatedAt"]
+    },
+    "WorkerReview": {
+      "title": "WorkerReview",
+      "description": "Immutable verified customer star rating (1-5) and feedback tied 1:1 to a completed booking.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "workCode": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "workerId": { "type": "string" },
+        "workerName": { "type": "string" },
+        "serviceCategory": { "type": "string" },
+        "rating": { "type": "number" },
+        "feedback": { "type": "string" }
+      },
+      "required": ["bookingId", "workCode", "customerId", "customerName", "workerId", "workerName", "serviceCategory", "rating", "feedback", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" } },
+    "/workerApplications/{workerUid}": { "schema": { "$ref": "#/entities/WorkerApplication" } },
+    "/workerBankAccounts/{workerUid}": { "schema": { "$ref": "#/entities/WorkerBankAccount" } },
+    "/verifications/{requestId}": { "schema": { "$ref": "#/entities/UserProfile" } },
+    "/bookings/{bookingId}": { "schema": { "$ref": "#/entities/RepairBooking" } },
+    "/bookingSecrets/{bookingId}": { "schema": { "$ref": "#/entities/BookingSecret" } },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/PaymentRecord" } },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLogEntry" } },
+    "/admins/{adminId}": { "schema": { "$ref": "#/entities/UserProfile" } },
+    "/experts/{expertId}": { "schema": { "$ref": "#/entities/UserProfile" } },
+    "/reviews/{bookingId}": { "schema": { "$ref": "#/entities/WorkerReview" } },
+    "/staff/{staffEmail}": { "schema": { "$ref": "#/entities/UserProfile" } }
+  }
+}

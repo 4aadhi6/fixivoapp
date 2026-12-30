@@ -1,0 +1,676 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 && email.size() <= 120 &&
+        email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isMasterAdmin() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token && request.auth.token.email_verified == true &&
+        'email' in request.auth.token && request.auth.token.email.lower() == 'adithyanr350@gmail.com';
+    }
+
+    function isStaffAdmin() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token && request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/staff/$(request.auth.token.email.lower())).data.active == true;
+    }
+
+    function isAdmin() {
+      return isMasterAdmin() || isStaffAdmin() || (
+        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedTechnician() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'TECHNICIAN' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.verificationStatus == 'APPROVED';
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.role in ['CUSTOMER', 'TECHNICIAN', 'ADMIN'] &&
+        data.verificationStatus in ['UNVERIFIED', 'PENDING_AI', 'PENDING_ADMIN', 'APPROVED', 'RESUBMIT_REQUIRED', 'REJECTED', 'SUSPENDED'] &&
+        (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 120)) &&
+        data.online is bool &&
+        (!('lastLat' in data) || (data.lastLat is number && data.lastLat >= -90 && data.lastLat <= 90)) &&
+        (!('lastLng' in data) || (data.lastLng is number && data.lastLng >= -180 && data.lastLng <= 180)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVerification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 80 &&
+        data.applicantEmail is string && data.applicantEmail.size() >= 3 && data.applicantEmail.size() <= 120 &&
+        data.documentType in ['GOVERNMENT_ID', 'REPAIR_CERTIFICATION', 'BUSINESS_LICENSE'] &&
+        (!('thumbnailBase64' in data) || (data.thumbnailBase64 is string && data.thumbnailBase64.size() <= 220000)) &&
+        data.aiStatus in ['ANALYZING', 'COMPLETED', 'FAILED'] &&
+        (!('aiDocTypeDetected' in data) || (data.aiDocTypeDetected is string && data.aiDocTypeDetected.size() <= 80)) &&
+        (!('aiHolderName' in data) || (data.aiHolderName is string && data.aiHolderName.size() <= 100)) &&
+        (!('aiDocumentNumber' in data) || (data.aiDocumentNumber is string && data.aiDocumentNumber.size() <= 80)) &&
+        (!('aiIssuingAuthority' in data) || (data.aiIssuingAuthority is string && data.aiIssuingAuthority.size() <= 120)) &&
+        (!('aiExpiryDate' in data) || (data.aiExpiryDate is string && data.aiExpiryDate.size() <= 40)) &&
+        (!('aiDocumentExpired' in data) || data.aiDocumentExpired is bool) &&
+        (!('aiLegible' in data) || data.aiLegible is bool) &&
+        (!('aiConfidenceScore' in data) || (data.aiConfidenceScore is number && data.aiConfidenceScore >= 0 && data.aiConfidenceScore <= 100)) &&
+        data.aiRiskFlags is list && data.aiRiskFlags.size() <= 12 && (data.aiRiskFlags.size() == 0 || data.aiRiskFlags[0] is string) &&
+        (!('aiRecommendation' in data) || data.aiRecommendation in ['APPROVE', 'MANUAL_REVIEW', 'REJECT']) &&
+        (!('aiSummary' in data) || (data.aiSummary is string && data.aiSummary.size() <= 1200)) &&
+        data.adminStatus in ['PENDING', 'APPROVED', 'RESUBMIT_REQUIRED', 'REJECTED'] &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 600)) &&
+        (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkerApplication(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.applicationId is string && data.applicationId.size() >= 6 && data.applicationId.size() <= 40 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.contactNumber is string && data.contactNumber.size() >= 10 && data.contactNumber.size() <= 16 &&
+        isValidEmail(data.email) &&
+        data.address is string && data.address.size() >= 4 && data.address.size() <= 240 &&
+        data.yearsExperience is number && data.yearsExperience >= 0 && data.yearsExperience <= 60 &&
+        data.serviceCategory in ['ELECTRICAL', 'PLUMBING', 'CCTV', 'AC_REPAIR', 'CARPENTRY', 'SMARTPHONE', 'LAPTOP', 'TABLET', 'CONSOLE', 'WEARABLE', 'AUDIO'] &&
+        data.skills is list && data.skills.size() >= 1 && data.skills.size() <= 16 &&
+        (!('profilePhotoBase64' in data) || (data.profilePhotoBase64 is string && data.profilePhotoBase64.size() <= 180000)) &&
+        (!('idProofBase64' in data) || (data.idProofBase64 is string && data.idProofBase64.size() <= 220000)) &&
+        (!('addressProofBase64' in data) || (data.addressProofBase64 is string && data.addressProofBase64.size() <= 220000)) &&
+        (!('certProofBase64' in data) || (data.certProofBase64 is string && data.certProofBase64.size() <= 220000)) &&
+        data.bankAccountPresent is bool &&
+        data.bankLast4 is string && data.bankLast4.size() <= 4 &&
+        data.status in ['PENDING_VERIFICATION', 'AI_PROCESSING', 'PENDING_ADMIN', 'CORRECTION_REQUIRED', 'APPROVED', 'REJECTED', 'SUSPENDED'] &&
+        data.submissionCount is number && data.submissionCount >= 1 && data.submissionCount <= 50 &&
+        (!('requestedCorrections' in data) || (data.requestedCorrections is string && data.requestedCorrections.size() <= 600)) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 600)) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 600)) &&
+        (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+        data.history is list && data.history.size() <= 40 &&
+        data.aiStatus in ['ANALYZING', 'COMPLETED', 'FAILED'] &&
+        (!('aiDocumentTypeDetected' in data) || (data.aiDocumentTypeDetected is string && data.aiDocumentTypeDetected.size() <= 80)) &&
+        (!('aiExtractedName' in data) || (data.aiExtractedName is string && data.aiExtractedName.size() <= 100)) &&
+        (!('aiExtractedAddress' in data) || (data.aiExtractedAddress is string && data.aiExtractedAddress.size() <= 240)) &&
+        (!('aiNameMatchScore' in data) || (data.aiNameMatchScore is number && data.aiNameMatchScore >= 0 && data.aiNameMatchScore <= 100)) &&
+        (!('aiOverallMatchScore' in data) || (data.aiOverallMatchScore is number && data.aiOverallMatchScore >= 0 && data.aiOverallMatchScore <= 100)) &&
+        (!('aiMatchingFields' in data) || (data.aiMatchingFields is list && data.aiMatchingFields.size() <= 16)) &&
+        (!('aiNonMatchingFields' in data) || (data.aiNonMatchingFields is list && data.aiNonMatchingFields.size() <= 16)) &&
+        (!('aiMissingFields' in data) || (data.aiMissingFields is list && data.aiMissingFields.size() <= 16)) &&
+        (!('aiQualityWarnings' in data) || (data.aiQualityWarnings is list && data.aiQualityWarnings.size() <= 16)) &&
+        (!('aiLegible' in data) || data.aiLegible is bool) &&
+        (!('aiDocumentExpired' in data) || data.aiDocumentExpired is bool) &&
+        (!('aiRecommendation' in data) || data.aiRecommendation in ['APPROVE', 'MANUAL_REVIEW', 'REJECT']) &&
+        (!('aiSummary' in data) || (data.aiSummary is string && data.aiSummary.size() <= 1500)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBankAccount(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 80 &&
+        data.accountNumber is string && data.accountNumber.matches('^[0-9]{9,18}$') &&
+        data.ifscCode is string && data.ifscCode.matches('^[A-Z]{4}0[A-Z0-9]{6}$') &&
+        data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 80 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBookingBilling(data) {
+      return (!('customerConfirmedCompletion' in data) || data.customerConfirmedCompletion is bool) &&
+        (!('advanceAmountInr' in data) || (data.advanceAmountInr is number && data.advanceAmountInr >= 0 && data.advanceAmountInr <= 10000)) &&
+        (!('confirmedAdvanceInr' in data) || (data.confirmedAdvanceInr is number && data.confirmedAdvanceInr >= 0 && data.confirmedAdvanceInr <= 10000)) &&
+        (!('serviceFeeInr' in data) || (data.serviceFeeInr is number && data.serviceFeeInr >= 0 && data.serviceFeeInr <= 500000)) &&
+        (!('additionalChargesInr' in data) || (data.additionalChargesInr is number && data.additionalChargesInr >= 0 && data.additionalChargesInr <= 500000)) &&
+        (!('materialsChargesInr' in data) || (data.materialsChargesInr is number && data.materialsChargesInr >= 0 && data.materialsChargesInr <= 500000)) &&
+        (!('discountInr' in data) || (data.discountInr is number && data.discountInr >= 0 && data.discountInr <= 500000)) &&
+        (!('finalBillTotalInr' in data) || (data.finalBillTotalInr is number && data.finalBillTotalInr >= 0 && data.finalBillTotalInr <= 1000000)) &&
+        (!('billingNotes' in data) || (data.billingNotes is string && data.billingNotes.size() <= 600)) &&
+        (!('billSubmitted' in data) || data.billSubmitted is bool) &&
+        (!('paymentMethod' in data) || data.paymentMethod in ['RAZORPAY', 'CASH', 'UPI']) &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'AWAITING_VERIFICATION', 'SUCCESS', 'FAILED', 'DISPUTED', 'REFUND_PENDING', 'REFUNDED']);
+    }
+
+    function isValidBooking(data) {
+      return data.customerId is string && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() <= 80 &&
+        data.deviceCategory in ['ELECTRICAL', 'PLUMBING', 'CCTV', 'AC_REPAIR', 'CARPENTRY', 'SMARTPHONE', 'LAPTOP', 'TABLET', 'CONSOLE', 'WEARABLE', 'AUDIO'] &&
+        data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 100 &&
+        data.issueDescription is string && data.issueDescription.size() >= 3 && data.issueDescription.size() <= 600 &&
+        data.urgency in ['STANDARD', 'EXPRESS', 'SAME_DAY'] &&
+        data.estimatedPriceUsd is number && data.estimatedPriceUsd >= 299 && data.estimatedPriceUsd <= 100000 &&
+        data.status in ['REQUESTED', 'ASSIGNED', 'EN_ROUTE', 'DIAGNOSING', 'REPAIRING', 'COMPLETED', 'CANCELLED'] &&
+        data.addressLabel is string && data.addressLabel.size() >= 2 && data.addressLabel.size() <= 200 &&
+        data.customerLat is number && data.customerLat >= -90 && data.customerLat <= 90 &&
+        data.customerLng is number && data.customerLng >= -180 && data.customerLng <= 180 &&
+        data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 20 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt) &&
+        isValidBookingBilling(data);
+    }
+
+    function isValidPayment(data) {
+      return data.bookingId is string && data.bookingId.size() >= 1 && data.bookingId.size() <= 128 &&
+        data.workCode is string && data.workCode.size() >= 6 && data.workCode.size() <= 40 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        (!('workerId' in data) || (data.workerId is string && data.workerId.size() <= 128)) &&
+        (!('workerName' in data) || (data.workerName is string && data.workerName.size() <= 80)) &&
+        data.paymentType in ['ADVANCE_RAZORPAY', 'FINAL_CASH', 'FINAL_UPI', 'REFUND'] &&
+        data.method in ['RAZORPAY', 'CASH', 'UPI'] &&
+        data.amountInr is number && data.amountInr >= 1 && data.amountInr <= 1000000 &&
+        data.status in ['PENDING', 'AWAITING_VERIFICATION', 'SUCCESS', 'FAILED', 'DISPUTED', 'REFUND_PENDING', 'REFUNDED'] &&
+        (!('transactionRef' in data) || (data.transactionRef is string && data.transactionRef.size() <= 120)) &&
+        (!('proofBase64' in data) || (data.proofBase64 is string && data.proofBase64.size() <= 220000)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+        data.customerConfirmed is bool &&
+        (!('adminVerifiedByUid' in data) || (data.adminVerifiedByUid is string && data.adminVerifiedByUid.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExpert(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.specialty is string && data.specialty.size() >= 1 && data.specialty.size() <= 120 &&
+        data.skillTag is string && data.skillTag.size() >= 1 && data.skillTag.size() <= 40 &&
+        (!('skills' in data) || (data.skills is list && data.skills.size() <= 16)) &&
+        data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60 &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.online is bool &&
+        data.verified is bool &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReview(data) {
+      return data.bookingId is string && data.bookingId.size() >= 1 && data.bookingId.size() <= 128 &&
+        data.workCode is string && data.workCode.size() >= 4 && data.workCode.size() <= 40 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.workerId is string && data.workerId.size() >= 1 && data.workerId.size() <= 128 &&
+        data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 80 &&
+        data.serviceCategory in ['ELECTRICAL', 'PLUMBING', 'CCTV', 'AC_REPAIR', 'CARPENTRY', 'SMARTPHONE', 'LAPTOP', 'TABLET', 'CONSOLE', 'WEARABLE', 'AUDIO'] &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.feedback is string && data.feedback.size() <= 600 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidStaff(data) {
+      return isValidEmail(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['STAFF', 'CO_ADMIN'] &&
+        data.active is bool &&
+        data.addedByEmail is string && data.addedByEmail.size() >= 3 && data.addedByEmail.size() <= 120 &&
+        data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Read-only admin allowlist (managed out-of-band in console)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, write: if false;
+    }
+
+    // User Profiles
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().uid == request.auth.uid &&
+        incoming().keys().hasAll(['uid', 'displayName', 'email', 'role', 'verificationStatus', 'online', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'role', 'verificationStatus', 'specialty', 'online', 'lastLat', 'lastLng', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming()) &&
+        (
+          (incoming().role in ['CUSTOMER', 'TECHNICIAN'] && incoming().verificationStatus == 'UNVERIFIED') ||
+          isAdmin()
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'role', 'verificationStatus', 'specialty', 'online', 'lastLat', 'lastLng', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'specialty', 'online', 'lastLat', 'lastLng', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            existing().role == 'CUSTOMER' &&
+            incoming().role == 'TECHNICIAN' &&
+            incoming().verificationStatus == 'UNVERIFIED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'specialty', 'verificationStatus', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            existing().role == 'TECHNICIAN' &&
+            existing().verificationStatus in ['UNVERIFIED', 'RESUBMIT_REQUIRED'] &&
+            incoming().verificationStatus in ['PENDING_AI', 'PENDING_ADMIN'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'specialty', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            existing().role == 'TECHNICIAN' &&
+            existing().verificationStatus == 'PENDING_AI' &&
+            incoming().verificationStatus in ['PENDING_ADMIN', 'UNVERIFIED', 'RESUBMIT_REQUIRED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Complete One-Time Worker Registration & AI Matching Report
+    match /workerApplications/{workerUid} {
+      allow get: if isSignedIn() && isValidId(workerUid) && (request.auth.uid == workerUid || isAdmin());
+      allow list: if isAdmin();
+
+      // One-time initial submission: worker cannot self-approve or skip pending status
+      allow create: if isSignedIn() &&
+        isValidId(workerUid) &&
+        request.auth.uid == workerUid &&
+        incoming().uid == request.auth.uid &&
+        incoming().status in ['PENDING_VERIFICATION', 'AI_PROCESSING'] &&
+        !('reviewedByUid' in incoming()) &&
+        !('adminNotes' in incoming()) &&
+        !('rejectionReason' in incoming()) &&
+        !('requestedCorrections' in incoming()) &&
+        isValidWorkerApplication(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(workerUid) &&
+        isValidWorkerApplication(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().applicationId == existing().applicationId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Admin full decision authority (Approve / Reject / Request Correction / Suspend)
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'requestedCorrections', 'rejectionReason', 'adminNotes', 'reviewedByUid', 'history', 'updatedAt'
+            ])
+          ) ||
+          // Owner AI processing report write during active submission (cannot alter status to APPROVED/REJECTED/SUSPENDED)
+          (
+            request.auth.uid == workerUid &&
+            existing().status in ['PENDING_VERIFICATION', 'AI_PROCESSING'] &&
+            incoming().status in ['AI_PROCESSING', 'PENDING_ADMIN'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'aiStatus', 'aiDocumentTypeDetected', 'aiExtractedName', 'aiExtractedAddress',
+              'aiNameMatchScore', 'aiOverallMatchScore', 'aiMatchingFields', 'aiNonMatchingFields',
+              'aiMissingFields', 'aiQualityWarnings', 'aiLegible', 'aiDocumentExpired',
+              'aiRecommendation', 'aiSummary', 'history', 'updatedAt'
+            ])
+          ) ||
+          // Owner resubmission ONLY when Admin explicitly requested corrections
+          (
+            request.auth.uid == workerUid &&
+            existing().status == 'CORRECTION_REQUIRED' &&
+            incoming().status in ['PENDING_VERIFICATION', 'AI_PROCESSING'] &&
+            incoming().submissionCount == existing().submissionCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'contactNumber', 'address', 'yearsExperience', 'serviceCategory', 'skills',
+              'profilePhotoBase64', 'idProofBase64', 'addressProofBase64', 'certProofBase64',
+              'bankAccountPresent', 'bankLast4', 'status', 'submissionCount', 'history',
+              'aiStatus', 'aiDocumentTypeDetected', 'aiExtractedName', 'aiExtractedAddress',
+              'aiNameMatchScore', 'aiOverallMatchScore', 'aiMatchingFields', 'aiNonMatchingFields',
+              'aiMissingFields', 'aiQualityWarnings', 'aiLegible', 'aiDocumentExpired',
+              'aiRecommendation', 'aiSummary', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Strictly private Worker Bank Account Details (owner & admin only; never in public/experts)
+    match /workerBankAccounts/{workerUid} {
+      allow get: if isSignedIn() && isValidId(workerUid) && (request.auth.uid == workerUid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(workerUid) &&
+        request.auth.uid == workerUid &&
+        incoming().uid == request.auth.uid &&
+        isValidBankAccount(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(workerUid) &&
+        incoming().uid == existing().uid &&
+        isValidBankAccount(incoming()) &&
+        (
+          isAdmin() || (
+            request.auth.uid == workerUid &&
+            exists(/databases/$(database)/documents/workerApplications/$(workerUid)) &&
+            get(/databases/$(database)/documents/workerApplications/$(workerUid)).data.status in ['CORRECTION_REQUIRED', 'PENDING_VERIFICATION']
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Legacy AI Document Verifications (preserved for backward compatibility)
+    match /verifications/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().adminStatus == 'PENDING' &&
+        !('reviewedByUid' in incoming()) &&
+        !('adminNotes' in incoming()) &&
+        incoming().keys().hasAll(['userId', 'applicantName', 'applicantEmail', 'documentType', 'aiStatus', 'aiRiskFlags', 'adminStatus', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'applicantName', 'applicantEmail', 'documentType', 'thumbnailBase64', 'aiStatus', 'aiDocTypeDetected', 'aiHolderName', 'aiDocumentNumber', 'aiIssuingAuthority', 'aiExpiryDate', 'aiDocumentExpired', 'aiLegible', 'aiConfidenceScore', 'aiRiskFlags', 'aiRecommendation', 'aiSummary', 'adminStatus', 'adminNotes', 'reviewedByUid', 'createdAt', 'updatedAt']) &&
+        isValidVerification(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        isValidVerification(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['adminStatus', 'adminNotes', 'reviewedByUid', 'updatedAt'])
+          ) ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().adminStatus == 'PENDING' &&
+            incoming().adminStatus == 'PENDING' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['thumbnailBase64', 'aiStatus', 'aiDocTypeDetected', 'aiHolderName', 'aiDocumentNumber', 'aiIssuingAuthority', 'aiExpiryDate', 'aiDocumentExpired', 'aiLegible', 'aiConfidenceScore', 'aiRiskFlags', 'aiRecommendation', 'aiSummary', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Repair Bookings, Work Codes, Live GPS, Completion OTP Gate & Final Billing
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        isAdmin() ||
+        existing().customerId == request.auth.uid ||
+        ('technicianId' in existing() && existing().technicianId == request.auth.uid) ||
+        existing().status == 'REQUESTED'
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().customerId == request.auth.uid ||
+        ('technicianId' in existing() && existing().technicianId == request.auth.uid) ||
+        existing().status == 'REQUESTED'
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(bookingId) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status == 'REQUESTED' &&
+        !('technicianId' in incoming()) &&
+        !('technicianName' in incoming()) &&
+        (!('confirmedAdvanceInr' in incoming()) || incoming().confirmedAdvanceInr == 0) &&
+        (!('customerConfirmedCompletion' in incoming()) || incoming().customerConfirmedCompletion == false) &&
+        (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['PENDING', 'AWAITING_VERIFICATION']) &&
+        isValidBooking(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(bookingId) &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          (isAdmin() && isValidBookingBilling(incoming())) ||
+          (
+            existing().customerId == request.auth.uid &&
+            (
+              (
+                existing().status != 'CANCELLED' &&
+                incoming().customerConfirmedCompletion == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['customerConfirmedCompletion', 'status', 'statusNote', 'statusHistory', 'updatedAt']) &&
+                incoming().status in [existing().status, 'COMPLETED']
+              ) ||
+              (
+                incoming().paymentStatus in ['PENDING', 'AWAITING_VERIFICATION'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'paymentStatus', 'updatedAt'])
+              ) ||
+              (
+                existing().status in ['REQUESTED', 'ASSIGNED', 'EN_ROUTE'] &&
+                incoming().status == 'CANCELLED' &&
+                incoming().statusHistory is list &&
+                incoming().statusHistory.size() >= existing().statusHistory.size() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusNote', 'statusHistory', 'updatedAt'])
+              )
+            )
+          ) ||
+          (
+            !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+            existing().status == 'REQUESTED' &&
+            incoming().status == 'ASSIGNED' &&
+            incoming().technicianId == request.auth.uid &&
+            incoming().statusHistory is list &&
+            incoming().statusHistory.size() >= existing().statusHistory.size() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['technicianId', 'technicianName', 'status', 'techLat', 'techLng', 'etaMinutes', 'statusNote', 'statusHistory', 'updatedAt']) &&
+            isApprovedTechnician()
+          ) ||
+          (
+            'technicianId' in existing() &&
+            existing().technicianId == request.auth.uid &&
+            (
+              (
+                !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+                incoming().technicianId == existing().technicianId &&
+                incoming().statusHistory is list &&
+                incoming().statusHistory.size() >= existing().statusHistory.size() &&
+                (
+                  incoming().status != 'COMPLETED' ||
+                  ('customerConfirmedCompletion' in existing() && existing().customerConfirmedCompletion == true)
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'techLat', 'techLng', 'etaMinutes', 'statusNote', 'statusHistory', 'updatedAt'])
+              ) ||
+              (
+                existing().status in ['REPAIRING', 'COMPLETED'] &&
+                incoming().paymentStatus in ['PENDING', 'AWAITING_VERIFICATION'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'serviceFeeInr', 'additionalChargesInr', 'materialsChargesInr', 'discountInr',
+                  'finalBillTotalInr', 'billingNotes', 'billSubmitted', 'paymentMethod',
+                  'paymentStatus', 'invoiceDate', 'updatedAt'
+                ]) &&
+                isValidBookingBilling(incoming())
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Private Booking Completion OTP (readable ONLY by the booking's customer and admins; NEVER by workers)
+    match /bookingSecrets/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (existing().customerId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(bookingId) &&
+        incoming().bookingId == bookingId &&
+        incoming().customerId == request.auth.uid &&
+        incoming().completionOtp is string &&
+        incoming().completionOtp.matches('^[0-9]{4,8}$') &&
+        isValidTimestamp(incoming().createdAt);
+
+      allow update, delete: if false;
+    }
+
+    // Payments & Cash/UPI Evidence Ledger (only Admin/Backend can verify SUCCESS or REFUNDED)
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        isAdmin() ||
+        existing().customerId == request.auth.uid ||
+        ('workerId' in existing() && existing().workerId == request.auth.uid)
+      );
+
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().customerId == request.auth.uid ||
+        ('workerId' in existing() && existing().workerId == request.auth.uid)
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidPayment(incoming()) &&
+        incoming().status in ['PENDING', 'AWAITING_VERIFICATION'] &&
+        !('adminVerifiedByUid' in incoming()) &&
+        (
+          (incoming().customerId == request.auth.uid) ||
+          ('workerId' in incoming() && incoming().workerId == request.auth.uid && incoming().customerConfirmed == false) ||
+          isAdmin()
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidPayment(incoming()) &&
+        incoming().bookingId == existing().bookingId &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Admin verifies / disputes / refunds payments
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminVerifiedByUid', 'notes', 'transactionRef', 'updatedAt'])
+          ) ||
+          // Customer confirms cash payment or attaches UPI proof (cannot mark SUCCESS directly)
+          (
+            existing().customerId == request.auth.uid &&
+            existing().status in ['PENDING', 'AWAITING_VERIFICATION'] &&
+            incoming().status in ['PENDING', 'AWAITING_VERIFICATION', 'FAILED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['customerConfirmed', 'proofBase64', 'transactionRef', 'status', 'notes', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Immutable Admin Audit Log
+    match /auditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().action is string && incoming().action.size() >= 2 && incoming().action.size() <= 80 &&
+        incoming().targetType is string && incoming().targetType.size() >= 2 && incoming().targetType.size() <= 40 &&
+        incoming().targetId is string && incoming().targetId.size() >= 1 && incoming().targetId.size() <= 128 &&
+        incoming().summary is string && incoming().summary.size() >= 2 && incoming().summary.size() <= 400 &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
+    // Verified Experts Directory (non-PII public directory for signed-in users)
+    match /experts/{expertId} {
+      allow get: if isSignedIn() && isValidId(expertId);
+      allow list: if isSignedIn();
+
+      allow create: if isAdmin() &&
+        isValidId(expertId) &&
+        incoming().uid == expertId &&
+        isValidExpert(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(expertId) &&
+        isValidExpert(incoming()) &&
+        incoming().uid == existing().uid &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'specialty', 'skillTag', 'skills', 'experienceYears', 'rating', 'online', 'verified', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == expertId &&
+            isApprovedTechnician() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['online', 'specialty', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Verified Customer Reviews & Star Ratings (1 immutable review per completed booking)
+    match /reviews/{bookingId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(bookingId) &&
+        incoming().bookingId == bookingId &&
+        incoming().customerId == request.auth.uid &&
+        isValidReview(incoming()) &&
+        exists(/databases/$(database)/documents/bookings/$(bookingId)) &&
+        get(/databases/$(database)/documents/bookings/$(bookingId)).data.customerId == request.auth.uid &&
+        get(/databases/$(database)/documents/bookings/$(bookingId)).data.status == 'COMPLETED' &&
+        get(/databases/$(database)/documents/bookings/$(bookingId)).data.technicianId == incoming().workerId;
+
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Delegated Staff & Co-Admin Management (exclusively controlled by Master Admin)
+    match /staff/{staffEmail} {
+      allow get: if isSignedIn() && (
+        isAdmin() || (
+          'email_verified' in request.auth.token && request.auth.token.email_verified == true &&
+          'email' in request.auth.token && request.auth.token.email.lower() == staffEmail
+        )
+      );
+      allow list: if isAdmin();
+
+      allow create: if isMasterAdmin() &&
+        isValidEmail(staffEmail) &&
+        incoming().email == staffEmail &&
+        incoming().email.lower() == staffEmail &&
+        incoming().keys().hasAll(['email', 'displayName', 'role', 'active', 'addedByEmail', 'addedByUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['email', 'displayName', 'role', 'active', 'addedByEmail', 'addedByUid', 'createdAt', 'updatedAt']) &&
+        isValidStaff(incoming());
+
+      allow update: if isMasterAdmin() &&
+        isValidStaff(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt']);
+
+      allow delete: if isMasterAdmin();
+    }
+  }
+}

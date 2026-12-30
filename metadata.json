@@ -1,0 +1,6 @@
+{
+  "name": "Fixivo",
+  "description": "Device and electronics repair platform with AI document verification, admin approval dashboard, real-time status updates, and live GPS map tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

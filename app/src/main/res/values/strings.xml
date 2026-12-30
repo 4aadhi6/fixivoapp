@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Fixivo</string>
+    <string name="tagline">24/7 Premium Home &amp; Device Services</string>
+    <string name="service_area_badge">Serving 24/7 • Instant Dispatch</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="book_repair">Book Now</string>
+    <string name="emergency_booking">Emergency Booking</string>
+    <string name="verify_document">Verify Document with AI</string>
+    <string name="location_permission_required">Location permission lets you share live arrival tracking on the map.</string>
+    <string name="grant_location_permission">Enable Location</string>
+    <string name="retry">Retry</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+</resources>
